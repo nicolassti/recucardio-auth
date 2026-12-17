@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recuperación Cardiovascular — Acceso con Google</title>
+  <style>
+    body {
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+    .card {
+      max-width: 360px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 22px 24px;
+    }
+    .sub { color: #94a3b8; font-size: 13px; margin-top: 8px; }
+    a { color: #a5b4fc; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="msg">Completando ingreso a Recuperación Cardiovascular…</div>
+    <div id="sub" class="sub"></div>
+  </div>
+  <script>
+    (function () {
+      var APPS = {
+        DEV:  'https://script.google.com/macros/s/AKfycbwgQrS-ipWUUPRPwZwUPjRx6KP-M8AWO3wtQw_Y5I-8zy5MrrNrtgNhODHX7whpAprNlA/exec',
+        PROD: 'https://script.google.com/macros/s/AKfycbzzJurh6QzY39SFggumKgFqWgvZsVzuPXaT2Oix-lJpvhCWHJgj0_zVH8XVpSf6u1uE/exec'
+      };
+      var p = new URLSearchParams(location.search);
+      var code  = p.get('code')  || '';
+      var state = p.get('state') || '';
+      var error = p.get('error') || '';
+      var msg = document.getElementById('msg');
+      var sub = document.getElementById('sub');
+
+      // 1) Via principal (ventana emergente): devolvemos code + state directo a la app por
+      //    postMessage y cerramos esta ventana. Asi nunca se vuelve a cargar script.google.com
+      //    con authuser=1.
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage({ app: 'recucardio-oauth', code: code, state: state, error: error }, '*');
+          msg.textContent = error ? 'Ingreso cancelado.' : 'Listo, ya estás entrando.';
+          sub.textContent = 'Podés cerrar esta ventana.';
+          setTimeout(function () { try { window.close(); } catch (e) {} }, 400);
+          return;
+        } catch (e) {}
+      }
+
+      // 2) Respaldo (movil o ventana bloqueada sin window.opener): redirigimos a la app
+      //    pasando UNICAMENTE oauth_code y oauth_state (sin authuser).
+      var env = state.indexOf('PROD_') === 0 ? 'PROD' : (state.indexOf('DEV_') === 0 ? 'DEV' : '');
+      var base = env ? APPS[env] : '';
+      if (base && code && state && !error) {
+        var destino = base + '?oauth_code=' + encodeURIComponent(code) + '&oauth_state=' + encodeURIComponent(state);
+        sub.innerHTML = '<a href="' + destino + '">Si no avanza, tocá acá</a>';
+        location.replace(destino);
+        return;
+      }
+
+      msg.textContent = error === 'access_denied'
+        ? 'Cancelaste el ingreso con Google.'
+        : 'No se pudo completar el ingreso.';
+      sub.textContent = 'Cerrá esta ventana y volvé a intentarlo desde la aplicación.';
+    })();
+  </script>
+</body>
+</html>
