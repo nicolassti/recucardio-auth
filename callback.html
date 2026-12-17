@@ -18,20 +18,39 @@
       text-align: center;
     }
     .card {
-      max-width: 360px;
+      max-width: 380px;
       background: #1e293b;
       border: 1px solid #334155;
       border-radius: 12px;
-      padding: 22px 24px;
+      padding: 24px;
     }
+    .msg { font-weight: 600; font-size: 16px; }
+    .msg.err { color: #fca5a5; }
     .sub { color: #94a3b8; font-size: 13px; margin-top: 8px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 16px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      background: #fff;
+      color: #1f2937;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid #cbd5e1;
+      cursor: pointer;
+    }
     a { color: #a5b4fc; }
   </style>
 </head>
 <body>
   <div class="card">
-    <div id="msg">Completando ingreso a Recuperación Cardiovascular…</div>
+    <div id="msg" class="msg">Verificando cuenta en Recuperación Cardiovascular…</div>
     <div id="sub" class="sub"></div>
+    <div id="acciones"></div>
   </div>
   <script>
     (function () {
@@ -45,16 +64,56 @@
       var error = p.get('error') || '';
       var msg = document.getElementById('msg');
       var sub = document.getElementById('sub');
+      var acciones = document.getElementById('acciones');
 
-      // 1) Via principal (ventana emergente): devolvemos code + state directo a la app por
-      //    postMessage y cerramos esta ventana. Asi nunca se vuelve a cargar script.google.com
-      //    con authuser=1.
+      // 1) Via principal (ventana emergente): enviamos code + state a la app por postMessage
+      //    y esperamos la confirmacion del servidor:
+      //    - si la cuenta esta autorizada -> cerramos la ventana;
+      //    - si NO esta autorizada -> mostramos el aviso y un boton para volver directo al login
+      //      oficial de Google (o al cerrar la ventana la app queda en el login oficial).
       if (window.opener && !window.opener.closed) {
+        var respondio = false;
+        window.addEventListener('message', function (ev) {
+          var d = ev && ev.data;
+          if (!d || typeof d !== 'object' || d.app !== 'recucardio-oauth-res') return;
+          respondio = true;
+          if (d.ok) {
+            msg.className = 'msg';
+            msg.textContent = 'Listo, ya estás entrando.';
+            sub.textContent = 'Podés cerrar esta ventana.';
+            acciones.innerHTML = '';
+            setTimeout(function () { try { window.close(); } catch (e) {} }, 350);
+            return;
+          }
+          msg.className = 'msg err';
+          msg.textContent = d.error || 'Esa cuenta no está habilitada en la aplicación.';
+          sub.textContent = 'Elegí otra cuenta de Google o cerrá esta ventana para volver al inicio de sesión.';
+          acciones.innerHTML = '';
+          if (d.retryUrl && /^https:\/\/accounts\.google\.com\//i.test(String(d.retryUrl))) {
+            var a = document.createElement('a');
+            a.className = 'btn';
+            a.href = d.retryUrl;
+            a.textContent = 'Elegir otra cuenta de Google';
+            acciones.appendChild(a);
+          }
+        });
+
         try {
           window.opener.postMessage({ app: 'recucardio-oauth', code: code, state: state, error: error }, '*');
-          msg.textContent = error ? 'Ingreso cancelado.' : 'Listo, ya estás entrando.';
-          sub.textContent = 'Podés cerrar esta ventana.';
-          setTimeout(function () { try { window.close(); } catch (e) {} }, 400);
+          if (error || !code) {
+            msg.className = 'msg';
+            msg.textContent = error === 'access_denied' ? 'Ingreso cancelado.' : 'No se completó el ingreso.';
+            sub.textContent = 'Podés cerrar esta ventana.';
+            setTimeout(function () { try { window.close(); } catch (e) {} }, 400);
+          } else {
+            sub.textContent = 'Confirmando permisos…';
+            // Respaldo si la app padre no envia respuesta (version anterior o cierre).
+            setTimeout(function () {
+              if (!respondio) {
+                sub.textContent = 'Podés cerrar esta ventana.';
+              }
+            }, 9000);
+          }
           return;
         } catch (e) {}
       }
@@ -65,11 +124,13 @@
       var base = env ? APPS[env] : '';
       if (base && code && state && !error) {
         var destino = base + '?oauth_code=' + encodeURIComponent(code) + '&oauth_state=' + encodeURIComponent(state);
+        msg.textContent = 'Volviendo a Recuperación Cardiovascular…';
         sub.innerHTML = '<a href="' + destino + '">Si no avanza, tocá acá</a>';
         location.replace(destino);
         return;
       }
 
+      msg.className = 'msg err';
       msg.textContent = error === 'access_denied'
         ? 'Cancelaste el ingreso con Google.'
         : 'No se pudo completar el ingreso.';
